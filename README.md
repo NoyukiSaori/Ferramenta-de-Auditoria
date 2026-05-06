@@ -2,7 +2,9 @@
 
 Uma aplicação desktop moderna e robusta para facilitar auditorias do Sistema de Gestão de Continuidade de Negócios (SGCN) com base na norma **ISO 22301:2019**. O aplicativo permite gerenciar as cláusulas da norma, documentar evidências e, com o auxílio de **Inteligência Artificial (IA) local**, analisar documentos para avaliar a conformidade automaticamente.
 
-![UI Preview](src-tauri/icons/icon.png) <!-- Altere para um screenshot da UI quando disponível -->
+<div align="center">
+  <img src="public/logo.png" alt="ISO 22301 Auditor Logo" width="250" />
+</div>
 
 ## 🚀 Principais Recursos
 
