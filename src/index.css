@@ -1,0 +1,47 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --background: #0a0a0a;
+    --foreground: #e5e5e5;
+    
+    --primary: #e4f27f; /* Neon yellow from the image */
+    --primary-foreground: #000000;
+    
+    --card: #141414;
+    --card-foreground: #e5e5e5;
+    
+    --border: #2a2a2a;
+  }
+
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: 'Inter', system-ui, sans-serif;
+  }
+
+  /* Force straight edges globally */
+  * {
+    border-radius: 0 !important;
+  }
+}
+
+@layer utilities {
+  .glass {
+    @apply bg-[#141414]/80 backdrop-blur-md border border-[#2a2a2a];
+  }
+  
+  .neon-glow {
+    box-shadow: 0 0 10px rgba(228, 242, 127, 0.2), inset 0 0 5px rgba(228, 242, 127, 0.1);
+  }
+  
+  .neon-border {
+    border-color: #e4f27f;
+    box-shadow: 0 0 8px rgba(228, 242, 127, 0.3);
+  }
+  
+  .neon-text {
+    color: #e4f27f;
+    text-shadow: 0 0 5px rgba(228, 242, 127, 0.5);
+  }
+}
