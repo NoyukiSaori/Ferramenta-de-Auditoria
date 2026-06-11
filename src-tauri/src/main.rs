@@ -6,7 +6,7 @@ mod database;
 mod document;
 mod report_pdf;
 
-use database::{Clause, AuditInfo};
+use database::{Clause, Subclause, AuditInfo};
 use std::sync::Mutex;
 use tauri::{Manager, State};
 
@@ -51,6 +51,30 @@ fn update_clause_status(
 }
 
 #[tauri::command]
+fn get_subclauses(state: State<AppState>) -> Result<Vec<Subclause>, String> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Failed to lock db".to_string())?;
+    database::get_all_subclauses(&conn).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn update_subclause_status(
+    state: State<AppState>,
+    id: i32,
+    status: String,
+    notes: String,
+    evidence_path: Option<String>,
+) -> Result<(), String> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Failed to lock db".to_string())?;
+    database::update_subclause(&conn, id, &status, &notes, &evidence_path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn analyze_evidence(
     state: State<'_, AppState>,
     evidence_path: String,
@@ -79,19 +103,22 @@ async fn analyze_evidence(
     state.ai.load_model(&model_path).map_err(|e| format!("Falha ao carregar modelo: {}. Verifique se o arquivo .gguf está na pasta 'models/'.", e))?;
 
     let prompt = format!(
-        "You are a certified ISO 22301:2019 Business Continuity Management System auditor.\n\
-         Your task is to evaluate whether the provided evidence document satisfies the requirements \
-         for the clause described below.\n\n\
-         CLAUSE: {clause_title}\n\n\
-         EVALUATION CRITERIA (ISO 22301:2019 requirements for this clause):\n\
+        "Você é um auditor líder certificado em ISO 22301:2019 (Sistema de Gestão de Continuidade de Negócios).\n\
+         Avalie o DOCUMENTO DE EVIDÊNCIA abaixo EXCLUSIVAMENTE em relação ao requisito específico desta subcláusula. \
+         Não avalie outros requisitos da norma — concentre-se apenas no critério apresentado.\n\n\
+         SUBCLÁUSULA AUDITADA: {clause_title}\n\n\
+         CRITÉRIO DE AVALIAÇÃO (requisito da ISO 22301:2019 para ESTA subcláusula):\n\
          {criteria}\n\n\
-         EVIDENCE DOCUMENT TEXT:\n\
+         TEXTO DO DOCUMENTO DE EVIDÊNCIA:\n\
          {text}\n\n\
-         Based on the criteria above, provide a structured audit evaluation that includes:\n\
-         1. Which criteria are MET by the evidence and why.\n\
-         2. Which criteria are NOT MET or have GAPS, and what is missing.\n\
-         3. A final conformity verdict: Conforme / Não Conforme / Oportunidade de Melhoria.\n\n\
-         AUDIT EVALUATION:"
+         Com base APENAS no critério acima, produza uma avaliação de auditoria estruturada em português, contendo:\n\
+         1. REQUISITOS ATENDIDOS: o que a evidência cumpre do critério e por quê.\n\
+         2. LACUNAS / NÃO ATENDIDO: o que está faltando ou incompleto em relação ao critério.\n\
+         3. VEREDICTO FINAL: escolha exatamente uma das opções a seguir:\n\
+            - \"Conforme\" (atende plenamente ao critério desta subcláusula);\n\
+            - \"Oportunidade de Melhoria\" (atende parcialmente, com lacunas);\n\
+            - \"Não Conforme\" (não atende ao critério).\n\n\
+         AVALIAÇÃO DA AUDITORIA:"
     );
 
     // Run inference
@@ -165,14 +192,26 @@ fn save_audit_info(state: State<AppState>, info: AuditInfo) -> Result<(), String
     database::save_audit_info(&conn, &info).map_err(|e| e.to_string())
 }
 
+/// Imports data from the "Checklist" sheet of an .xlsx file into the subclauses table.
+#[tauri::command]
+fn import_excel(state: State<AppState>, file_path: String) -> Result<String, String> {
+    let conn = state.db.lock().map_err(|_| "Failed to lock db".to_string())?;
+    let result = database::import_excel_data(&conn, &file_path)?;
+    Ok(format!(
+        "{} subcláusulas atualizadas, {} linhas ignoradas.",
+        result.updated, result.skipped
+    ))
+}
+
 /// Generates a styled PDF audit report and writes it to `output_path`.
 #[tauri::command]
 fn generate_report(state: State<AppState>, output_path: String) -> Result<(), String> {
     let conn = state.db.lock().map_err(|_| "Failed to lock db".to_string())?;
-    let info    = database::get_audit_info(&conn).map_err(|e| e.to_string())?;
-    let clauses = database::get_all_clauses(&conn).map_err(|e| e.to_string())?;
+    let info       = database::get_audit_info(&conn).map_err(|e| e.to_string())?;
+    let clauses    = database::get_all_clauses(&conn).map_err(|e| e.to_string())?;
+    let subclauses = database::get_all_subclauses(&conn).map_err(|e| e.to_string())?;
     drop(conn);
-    report_pdf::generate(&info, &clauses, &output_path)
+    report_pdf::generate(&info, &clauses, &subclauses, &output_path)
 }
 
 fn main() {
@@ -211,13 +250,16 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             get_clauses,
             update_clause_status,
+            get_subclauses,
+            update_subclause_status,
             analyze_evidence,
             get_model_path,
             set_model_path,
             list_gguf_models,
             get_audit_info,
             save_audit_info,
-            generate_report
+            generate_report,
+            import_excel
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

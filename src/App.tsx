@@ -4,7 +4,7 @@ import { open, save } from '@tauri-apps/plugin-dialog';
 import {
   ShieldCheck, BrainCircuit, FileSearch, FileText,
   CheckCircle, AlertTriangle, AlertCircle, Settings, RefreshCw,
-  FolderOpen, ChevronRight, Cpu, FileOutput, Building2, Save
+  FolderOpen, ChevronRight, Cpu, FileOutput, Building2, Save, Upload
 } from 'lucide-react';
 
 interface Clause {
@@ -12,6 +12,16 @@ interface Clause {
   clause_number: string;
   title: string;
   description: string | null;
+  status: string;
+  notes: string;
+  evidence_path: string | null;
+}
+
+interface Subclause {
+  id: number;
+  clause_number: string;     // parent clause, e.g. "4"
+  subclause_number: string;  // e.g. "4.1"
+  criterion: string;
   status: string;
   notes: string;
   evidence_path: string | null;
@@ -38,56 +48,15 @@ const emptyAuditInfo: AuditInfo = {
   responsible_contact: '', audit_location: '',
 };
 
-// ── ISO 22301:2019 evaluation criteria per clause ───────────────────────────
-const CLAUSE_CRITERIA: Record<string, { subclause: string; criterion: string }[]> = {
-  '4': [
-    { subclause: '4.1', criterion: 'A organização identificou e documentou os fatores internos e externos relevantes que afetam sua capacidade de atingir os objetivos do SGCN (partes interessadas, regulamentações, ambiente político, econômico e tecnológico).' },
-    { subclause: '4.2', criterion: 'As necessidades e expectativas das partes interessadas pertinentes foram determinadas e revisadas periodicamente, incluindo requisitos legais, regulamentares e contratuais.' },
-    { subclause: '4.3', criterion: 'O escopo do SGCN está claramente definido e documentado, incluindo as fronteiras, locais, ativos, tecnologias e atividades abrangidas, com justificativa para exclusões.' },
-    { subclause: '4.4', criterion: 'A organização estabeleceu, implementou, mantém e melhora continuamente o SGCN conforme os requisitos da ISO 22301:2019.' },
-  ],
-  '5': [
-    { subclause: '5.1', criterion: 'A alta direção demonstra liderança e comprometimento com o SGCN: definindo política, garantindo recursos, promovendo melhoria contínua e integrando o SGCN aos processos de negócio.' },
-    { subclause: '5.2', criterion: 'A política de continuidade de negócios está documentada, é adequada ao propósito da organização, inclui objetivos, e é comunicada, disponível e revisada periodicamente.' },
-    { subclause: '5.3', criterion: 'Papéis, responsabilidades e autoridades relevantes para o SGCN foram atribuídos, comunicados e compreendidos em toda a organização.' },
-  ],
-  '6': [
-    { subclause: '6.1', criterion: 'A organização determinou riscos e oportunidades que precisam ser abordados para garantir que o SGCN alcance seus resultados, com ações planejadas e integradas ao SGCN.' },
-    { subclause: '6.2', criterion: 'Os objetivos de continuidade de negócios estão estabelecidos, são mensuráveis, consistentes com a política, monitorados, comunicados e atualizados conforme necessário.' },
-  ],
-  '7': [
-    { subclause: '7.1', criterion: 'A organização determinou e forneceu os recursos necessários (humanos, infraestrutura, tecnologia, financeiros) para o estabelecimento, implementação, manutenção e melhoria contínua do SGCN.' },
-    { subclause: '7.2', criterion: 'A organização determinou a competência necessária, assegurou que as pessoas são competentes com base em educação, treinamento ou experiência, e mantém evidências documentadas.' },
-    { subclause: '7.3', criterion: 'As pessoas que trabalham sob o controle da organização estão conscientes da política de BC, sua contribuição para a eficácia do SGCN e as implicações do não atendimento.' },
-    { subclause: '7.4', criterion: 'A organização determinou as comunicações internas e externas relevantes para o SGCN: o quê, quando, com quem, como comunicar e quem é responsável.' },
-    { subclause: '7.5', criterion: 'A informação documentada exigida pela norma e necessária para a eficácia do SGCN está disponível, protegida, controlada, retida e eliminada conforme procedimentos definidos.' },
-  ],
-  '8': [
-    { subclause: '8.1', criterion: 'A organização planejou, implementou, controlou e revisou os processos necessários para cumprir os requisitos do SGCN, mantendo informação documentada para demonstrar conformidade.' },
-    { subclause: '8.2', criterion: 'Foi realizada a Análise de Impacto nos Negócios (BIA) para identificar atividades críticas, RTO, RPO, dependências e impactos da interrupção. A avaliação de riscos identificou, analisou e tratou os riscos relevantes.' },
-    { subclause: '8.3', criterion: 'Estratégias e soluções de continuidade foram selecionadas com base nos resultados da BIA e da avaliação de riscos, considerando custo-benefício, viabilidade e alinhamento com os requisitos da organização.' },
-    { subclause: '8.4', criterion: 'Planos de continuidade de negócios documentados foram desenvolvidos e implementados, incluindo: procedimentos de ativação, papéis e responsabilidades, comunicação interna/externa, ações de resposta e recuperação.' },
-    { subclause: '8.5', criterion: 'O programa de exercícios e testes do SGCN foi implementado, com objetivos definidos, frequência adequada, resultados documentados e lições aprendidas utilizadas para melhoria.' },
-    { subclause: '8.6', criterion: 'A documentação do SGCN é avaliada periodicamente para garantir que permanece precisa, atualizada e reflete a capacidade real de continuidade da organização.' },
-  ],
-  '9': [
-    { subclause: '9.1', criterion: 'A organização definiu o que monitorar e medir, os métodos de análise e avaliação, quando e quem realiza o monitoramento, e quando os resultados serão analisados e comunicados.' },
-    { subclause: '9.2', criterion: 'Auditorias internas do SGCN são realizadas em intervalos planejados, por auditores imparciais, com programa documentado, resultados reportados à direção e ações corretivas tomadas.' },
-    { subclause: '9.3', criterion: 'A alta direção realiza análise crítica do SGCN em intervalos planejados, considerando: status de ações anteriores, mudanças no contexto, desempenho, oportunidades de melhoria e recursos.' },
-  ],
-  '10': [
-    { subclause: '10.1', criterion: 'Quando ocorre uma não conformidade, a organização reage, avalia a necessidade de ação corretiva para eliminar as causas, implementa ações e verifica sua eficácia. Informação documentada é mantida como evidência.' },
-    { subclause: '10.2', criterion: 'A organização melhora continuamente a pertinência, adequação e eficácia do SGCN, utilizando os resultados de auditorias, análises críticas, exercícios, incidentes e lições aprendidas.' },
-  ],
-};
-
 export default function App() {
   const [activeTab, setActiveTab] = useState<Tab>('audit');
   const [auditView, setAuditView] = useState<AuditView>('clause');
   const [clauses, setClauses] = useState<Clause[]>([]);
+  const [subclauses, setSubclauses] = useState<Subclause[]>([]);
   const [selectedClause, setSelectedClause] = useState<Clause | null>(null);
-  const [aiResult, setAiResult] = useState<string>('');
-  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [selectedSubId, setSelectedSubId] = useState<number | null>(null);
+  const [aiResults, setAiResults] = useState<Record<number, string>>({});
+  const [analyzingSubId, setAnalyzingSubId] = useState<number | null>(null);
 
   // Audit info state
   const [auditInfo, setAuditInfo] = useState<AuditInfo>(emptyAuditInfo);
@@ -103,8 +72,14 @@ export default function App() {
   const [modelSaveStatus, setModelSaveStatus] = useState<'idle' | 'saved' | 'error'>('idle');
   const [isLoadingModels, setIsLoadingModels] = useState(false);
 
+  // Excel import state
+  const [importFilePath, setImportFilePath] = useState<string>('');
+  const [importStatus, setImportStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
+  const [importMessage, setImportMessage] = useState<string>('');
+
   useEffect(() => {
     loadClauses();
+    loadSubclauses();
     loadModelConfig();
     loadAuditInfo();
   }, []);
@@ -119,6 +94,37 @@ export default function App() {
     } catch (error) {
       console.error('Failed to load clauses', error);
     }
+  };
+
+  const loadSubclauses = async () => {
+    try {
+      const result: Subclause[] = await invoke('get_subclauses');
+      setSubclauses(result);
+    } catch (error) {
+      console.error('Failed to load subclauses', error);
+    }
+  };
+
+  // Subclauses belonging to the currently selected parent clause.
+  const clauseSubs = selectedClause
+    ? subclauses.filter(s => s.clause_number === selectedClause.clause_number)
+    : [];
+  const activeSub = clauseSubs.find(s => s.id === selectedSubId) ?? clauseSubs[0] ?? null;
+
+  // Derive a parent clause status from its subclauses (worst-case wins).
+  const clauseAggregateStatus = (clauseNumber: string): string => {
+    const subs = subclauses.filter(s => s.clause_number === clauseNumber);
+    if (subs.length === 0) return 'Pendente';
+    if (subs.some(s => s.status === 'Não Conforme')) return 'Não Conforme';
+    if (subs.some(s => s.status === 'Oportunidade de Melhoria')) return 'Oportunidade de Melhoria';
+    if (subs.every(s => s.status === 'Conforme')) return 'Conforme';
+    return 'Pendente';
+  };
+
+  // Updates the active subclause in local state (for responsive typing).
+  const patchActiveSub = (patch: Partial<Subclause>) => {
+    if (!activeSub) return;
+    setSubclauses(prev => prev.map(s => (s.id === activeSub.id ? { ...s, ...patch } : s)));
   };
 
   const loadModelConfig = async () => {
@@ -207,23 +213,57 @@ export default function App() {
     }
   };
 
-  const handleSave = async (clause: Clause) => {
+  const handleSelectImportFile = async () => {
     try {
-      await invoke('update_clause_status', {
-        id: clause.id,
-        status: clause.status,
-        notes: clause.notes,
-        evidencePath: clause.evidence_path
+      const selected = await open({
+        multiple: false,
+        filters: [{ name: 'Planilha Excel', extensions: ['xlsx'] }],
       });
-      loadClauses();
+      if (selected && typeof selected === 'string') {
+        setImportFilePath(selected);
+        setImportStatus('idle');
+        setImportMessage('');
+      }
     } catch (error) {
-      console.error('Failed to update clause', error);
+      console.error('Error selecting xlsx file', error);
+    }
+  };
+
+  const handleImportExcel = async () => {
+    if (!importFilePath) return;
+    setImportStatus('loading');
+    setImportMessage('');
+    try {
+      const msg: string = await invoke('import_excel', { filePath: importFilePath });
+      setImportStatus('success');
+      setImportMessage(msg);
+      setTimeout(() => setImportStatus('idle'), 3000);
+      // Reload subclauses so the updated statuses/notes appear immediately
+      await loadSubclauses();
+    } catch (error) {
+      setImportStatus('error');
+      setImportMessage(`Erro: ${error}`);
+    }
+  };
+
+  // Persist a subclause and update local state without a full reload.
+  const handleSaveSub = async (sub: Subclause) => {
+    try {
+      await invoke('update_subclause_status', {
+        id: sub.id,
+        status: sub.status,
+        notes: sub.notes,
+        evidencePath: sub.evidence_path,
+      });
+      setSubclauses(prev => prev.map(s => (s.id === sub.id ? sub : s)));
+    } catch (error) {
+      console.error('Failed to update subclause', error);
       alert("Erro ao salvar: " + error);
     }
   };
 
   const handleSelectEvidence = async () => {
-    if (!selectedClause) return;
+    if (!activeSub) return;
     try {
       const selected = await open({
         multiple: false,
@@ -234,9 +274,7 @@ export default function App() {
         ]
       });
       if (selected && typeof selected === 'string') {
-        const updated = { ...selectedClause, evidence_path: selected };
-        setSelectedClause(updated);
-        handleSave(updated);
+        handleSaveSub({ ...activeSub, evidence_path: selected });
       }
     } catch (error) {
       console.error('Error selecting file', error);
@@ -244,29 +282,24 @@ export default function App() {
   };
 
   const handleAnalyzeAI = async () => {
-    if (!selectedClause?.evidence_path) {
+    if (!activeSub?.evidence_path) {
       alert("Por favor, anexe uma evidência primeiro.");
       return;
     }
-    setIsAnalyzing(true);
-    setAiResult("CARREGANDO MODELO E ANALISANDO DOCUMENTO...\nIsso pode demorar alguns minutos dependendo do seu hardware.");
+    const subId = activeSub.id;
+    setAnalyzingSubId(subId);
+    setAiResults(prev => ({ ...prev, [subId]: "CARREGANDO MODELO E ANALISANDO DOCUMENTO...\nIsso pode demorar alguns minutos dependendo do seu hardware." }));
     try {
-      // Build criteria string from the ISO 22301 map
-      const clauseCriteria = CLAUSE_CRITERIA[selectedClause.clause_number] ?? [];
-      const criteriaText = clauseCriteria.length > 0
-        ? clauseCriteria.map(c => `[${c.subclause}] ${c.criterion}`).join('\n')
-        : 'Avaliar se o documento demonstra conformidade com os requisitos gerais da cláusula.';
-
       const result: string = await invoke('analyze_evidence', {
-        evidencePath: selectedClause.evidence_path,
-        clauseTitle: selectedClause.title,
-        criteria: criteriaText,
+        evidencePath: activeSub.evidence_path,
+        clauseTitle: `${selectedClause?.title ?? ''} — Subcláusula ${activeSub.subclause_number}`,
+        criteria: activeSub.criterion,
       });
-      setAiResult(result);
+      setAiResults(prev => ({ ...prev, [subId]: result }));
     } catch (error) {
-      setAiResult(`ERRO NA ANÁLISE: ${error}`);
+      setAiResults(prev => ({ ...prev, [subId]: `ERRO NA ANÁLISE: ${error}` }));
     } finally {
-      setIsAnalyzing(false);
+      setAnalyzingSubId(null);
     }
   };
 
@@ -329,14 +362,19 @@ export default function App() {
               {clauses.map(c => (
                 <button
                   key={c.id}
-                  onClick={() => { setSelectedClause(c); setAuditView('clause'); }}
+                  onClick={() => {
+                    setSelectedClause(c);
+                    const firstSub = subclauses.find(s => s.clause_number === c.clause_number);
+                    setSelectedSubId(firstSub ? firstSub.id : null);
+                    setAuditView('clause');
+                  }}
                   className={`w-full text-left p-3 border transition-all duration-150 flex items-center gap-3 ${
                     auditView === 'clause' && selectedClause?.id === c.id
                       ? 'bg-[#e4f27f]/5 border-[#e4f27f]/40'
                       : 'bg-transparent border-transparent hover:border-[#3a3a3a] hover:bg-[#141414]'
                   }`}
                 >
-                  <div className="shrink-0">{getStatusIcon(c.status)}</div>
+                  <div className="shrink-0">{getStatusIcon(clauseAggregateStatus(c.clause_number))}</div>
                   <div className="min-w-0">
                     <p className={`text-[11px] font-bold tracking-widest leading-none ${
                       auditView === 'clause' && selectedClause?.id === c.id ? 'text-[#e4f27f]' : 'text-zinc-300'
@@ -405,43 +443,54 @@ export default function App() {
               <div className="flex-1 overflow-y-auto p-8 max-w-3xl mx-auto w-full">
 
               {/* Clause header */}
-              <div className="mb-8 pb-6 border-b border-[#2a2a2a]">
+              <div className="mb-6 pb-6 border-b border-[#2a2a2a]">
                 <h2 className="text-3xl font-bold tracking-widest text-zinc-100">CLAUSULA {selectedClause.clause_number}</h2>
                 <h3 className="text-sm text-[#e4f27f] mt-1 font-mono normal-case" style={{ textShadow: '0 0 5px rgba(228,242,127,0.4)' }}>{selectedClause.title}</h3>
                 <div className="mt-4 p-4 bg-[#141414] border border-[#2a2a2a] text-zinc-500 text-xs leading-relaxed font-mono normal-case">
                   {selectedClause.description}
                 </div>
-
-                {/* ── Evaluation Criteria Panel ── */}
-                {CLAUSE_CRITERIA[selectedClause.clause_number] && (
-                  <div className="mt-4 border border-[#e4f27f]/20 bg-[#0d0d0d]">
-                    <div className="flex items-center gap-2 px-4 py-3 border-b border-[#e4f27f]/15 bg-[#e4f27f]/5">
-                      <ShieldCheck className="w-3.5 h-3.5 text-[#e4f27f]" />
-                      <span className="text-[10px] font-bold tracking-widest text-[#e4f27f]">CRITÉRIOS DE AVALIAÇÃO — ISO 22301:2019</span>
-                    </div>
-                    <div className="divide-y divide-[#1e1e1e]">
-                      {CLAUSE_CRITERIA[selectedClause.clause_number].map(({ subclause, criterion }) => (
-                        <div key={subclause} className="flex gap-3 px-4 py-3">
-                          <span className="shrink-0 text-[10px] font-bold text-[#e4f27f]/70 font-mono w-8">{subclause}</span>
-                          <p className="text-[11px] text-zinc-400 normal-case leading-relaxed font-sans">{criterion}</p>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
               </div>
 
+              {/* ── Subclause tabs ── */}
+              <div className="flex flex-wrap gap-1.5 mb-6">
+                {clauseSubs.map(s => {
+                  const isActive = activeSub?.id === s.id;
+                  return (
+                    <button
+                      key={s.id}
+                      onClick={() => setSelectedSubId(s.id)}
+                      className={`flex items-center gap-2 px-3.5 py-2 border text-[11px] font-bold tracking-widest transition-all ${
+                        isActive
+                          ? 'border-[#e4f27f]/50 bg-[#e4f27f]/10 text-[#e4f27f]'
+                          : 'border-[#2a2a2a] bg-[#0f0f0f] text-zinc-500 hover:text-zinc-300 hover:border-[#3a3a3a]'
+                      }`}
+                    >
+                      {getStatusIcon(s.status)}
+                      {s.subclause_number}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {activeSub ? (
               <div className="space-y-6">
+                {/* Active subclause criterion */}
+                <div className="border border-[#e4f27f]/20 bg-[#0d0d0d]">
+                  <div className="flex items-center gap-2 px-4 py-3 border-b border-[#e4f27f]/15 bg-[#e4f27f]/5">
+                    <ShieldCheck className="w-3.5 h-3.5 text-[#e4f27f]" />
+                    <span className="text-[10px] font-bold tracking-widest text-[#e4f27f]">CRITÉRIO {activeSub.subclause_number} — ISO 22301:2019</span>
+                  </div>
+                  <div className="px-4 py-3">
+                    <p className="text-[12px] text-zinc-300 normal-case leading-relaxed font-sans">{activeSub.criterion}</p>
+                  </div>
+                </div>
+
                 {/* Status */}
                 <div>
-                  <label className="block text-[11px] font-bold text-zinc-500 mb-2 tracking-widest">STATUS DA AUDITORIA</label>
+                  <label className="block text-[11px] font-bold text-zinc-500 mb-2 tracking-widest">STATUS DA SUBCLÁUSULA {activeSub.subclause_number}</label>
                   <select
-                    value={selectedClause.status}
-                    onChange={(e) => {
-                      const updated = { ...selectedClause, status: e.target.value };
-                      setSelectedClause(updated);
-                      handleSave(updated);
-                    }}
+                    value={activeSub.status}
+                    onChange={(e) => handleSaveSub({ ...activeSub, status: e.target.value })}
                     className="w-full bg-[#141414] border border-[#2a2a2a] p-3 text-zinc-200 outline-none focus:border-[#e4f27f] transition-colors text-xs font-bold"
                   >
                     <option value="Pendente">PENDENTE</option>
@@ -455,9 +504,9 @@ export default function App() {
                 <div>
                   <label className="block text-[11px] font-bold text-zinc-500 mb-2 tracking-widest">ANOTAÇÕES OFICIAIS</label>
                   <textarea
-                    value={selectedClause.notes}
-                    onChange={(e) => setSelectedClause({ ...selectedClause, notes: e.target.value })}
-                    onBlur={() => handleSave(selectedClause)}
+                    value={activeSub.notes}
+                    onChange={(e) => patchActiveSub({ notes: e.target.value })}
+                    onBlur={() => { const s = subclauses.find(x => x.id === activeSub.id); if (s) handleSaveSub(s); }}
                     rows={4}
                     className="w-full bg-[#141414] border border-[#2a2a2a] p-3 text-zinc-300 outline-none focus:border-[#e4f27f] transition-colors resize-none font-mono text-xs normal-case"
                     placeholder="Registre as evidências verificadas..."
@@ -468,7 +517,7 @@ export default function App() {
                 <div className="border border-[#2a2a2a] bg-[#0f0f0f]">
                   <div className="px-5 py-4 border-b border-[#2a2a2a] flex items-center gap-2">
                     <FileText className="w-4 h-4 text-zinc-600" />
-                    <h4 className="text-[11px] font-bold tracking-widest text-zinc-200">EVIDÊNCIA DOCUMENTAL</h4>
+                    <h4 className="text-[11px] font-bold tracking-widest text-zinc-200">EVIDÊNCIA DOCUMENTAL — {activeSub.subclause_number}</h4>
                   </div>
                   <div className="p-5">
                     <div className="flex gap-3 items-center">
@@ -480,37 +529,37 @@ export default function App() {
                         SELECIONAR DOCUMENTO
                       </button>
                       <div className="flex items-center gap-2 min-w-0 flex-1">
-                        {selectedClause.evidence_path && (
+                        {activeSub.evidence_path && (
                           <span className={`shrink-0 text-[9px] font-bold px-1.5 py-0.5 border ${
-                            selectedClause.evidence_path.toLowerCase().endsWith('.docx')
+                            activeSub.evidence_path.toLowerCase().endsWith('.docx')
                               ? 'border-blue-500/40 text-blue-400 bg-blue-950/30'
                               : 'border-[#e4f27f]/30 text-[#e4f27f] bg-[#e4f27f]/5'
                           }`}>
-                            {selectedClause.evidence_path.toLowerCase().endsWith('.docx') ? 'DOCX' : 'PDF'}
+                            {activeSub.evidence_path.toLowerCase().endsWith('.docx') ? 'DOCX' : 'PDF'}
                           </span>
                         )}
                         <span className="text-[10px] text-zinc-600 truncate font-mono normal-case">
-                          {selectedClause.evidence_path ?? 'nenhum arquivo anexado'}
+                          {activeSub.evidence_path ?? 'nenhum arquivo anexado'}
                         </span>
                       </div>
                     </div>
 
-                    {selectedClause.evidence_path && (
+                    {activeSub.evidence_path && (
                       <div className="mt-5 pt-5 border-t border-[#2a2a2a]">
                         <button
                           onClick={handleAnalyzeAI}
-                          disabled={isAnalyzing}
+                          disabled={analyzingSubId === activeSub.id}
                           className="w-full flex items-center justify-center gap-3 py-3.5 bg-[#e4f27f] hover:bg-[#d4e26f] disabled:opacity-40 disabled:cursor-not-allowed text-black transition-all font-bold text-xs tracking-widest"
                           style={{ boxShadow: '0 0 12px rgba(228,242,127,0.2)' }}
                         >
-                          <BrainCircuit className={`w-4 h-4 ${isAnalyzing ? 'animate-pulse' : ''}`} />
-                          {isAnalyzing ? 'IA PROCESSANDO...' : 'ANALISAR EVIDÊNCIA COM IA'}
+                          <BrainCircuit className={`w-4 h-4 ${analyzingSubId === activeSub.id ? 'animate-pulse' : ''}`} />
+                          {analyzingSubId === activeSub.id ? 'IA PROCESSANDO...' : 'ANALISAR EVIDÊNCIA COM IA'}
                         </button>
 
-                        {aiResult && (
+                        {aiResults[activeSub.id] && (
                           <div className="mt-4 p-4 bg-[#141414] border border-[#e4f27f]/20">
                             <p className="text-[10px] font-bold text-[#e4f27f] mb-2 tracking-widest">SUGESTÃO DO ASSISTENTE IA</p>
-                            <p className="text-zinc-400 text-xs whitespace-pre-wrap font-mono normal-case leading-relaxed">{aiResult}</p>
+                            <p className="text-zinc-400 text-xs whitespace-pre-wrap font-mono normal-case leading-relaxed">{aiResults[activeSub.id]}</p>
                           </div>
                         )}
                       </div>
@@ -518,6 +567,11 @@ export default function App() {
                   </div>
                 </div>
               </div>
+              ) : (
+                <div className="text-zinc-700 font-mono text-xs tracking-widest py-12 text-center">
+                  ESTA CLÁUSULA NÃO POSSUI SUBCLÁUSULAS CADASTRADAS.
+                </div>
+              )}
             </div>
             ) : (
               <div className="flex-1 flex items-center justify-center text-zinc-700 font-mono text-xs tracking-widest">
@@ -594,17 +648,30 @@ export default function App() {
                 {/* Summary */}
                 <div className="border border-[#2a2a2a] bg-[#0f0f0f] mb-6">
                   <div className="px-5 py-3 border-b border-[#2a2a2a]">
-                    <p className="text-[10px] font-bold text-zinc-500 tracking-widest">RESUMO DAS CLÁUSULAS</p>
+                    <p className="text-[10px] font-bold text-zinc-500 tracking-widest">RESUMO POR SUBCLÁUSULA</p>
                   </div>
-                  <div className="p-4 grid grid-cols-2 gap-2">
-                    {clauses.map(c => (
-                      <div key={c.id} className="flex items-center gap-2 p-2 bg-[#141414]">
-                        {getStatusIcon(c.status)}
-                        <span className="text-[10px] font-mono normal-case text-zinc-400 truncate">
-                          Cl. {c.clause_number} — {c.title}
-                        </span>
-                      </div>
-                    ))}
+                  <div className="p-4 space-y-4">
+                    {clauses.map(c => {
+                      const subs = subclauses.filter(s => s.clause_number === c.clause_number);
+                      return (
+                        <div key={c.id}>
+                          <div className="flex items-center gap-2 mb-2">
+                            {getStatusIcon(clauseAggregateStatus(c.clause_number))}
+                            <span className="text-[10px] font-bold tracking-widest text-zinc-300">CL. {c.clause_number} — {c.title}</span>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2 pl-2">
+                            {subs.map(s => (
+                              <div key={s.id} className="flex items-center gap-2 p-2 bg-[#141414]">
+                                {getStatusIcon(s.status)}
+                                <span className="text-[10px] font-mono normal-case text-zinc-400 truncate">
+                                  {s.subclause_number} — {s.status}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
                 {/* Info check */}
@@ -747,6 +814,59 @@ export default function App() {
                     O modelo anterior será descarregado e o novo será usado na próxima análise.
                   </p>
                 </div>
+              </div>
+            </div>
+
+            {/* Excel Import Section */}
+            <div className="border border-[#2a2a2a] bg-[#0f0f0f] mb-6">
+              <div className="px-6 py-4 border-b border-[#2a2a2a] flex items-center gap-3">
+                <Upload className="w-4 h-4 text-zinc-500" />
+                <h3 className="text-xs font-bold tracking-widest text-zinc-200">IMPORTAR PLANILHA EXCEL</h3>
+              </div>
+              <div className="p-6 space-y-5">
+                <p className="text-[10px] text-zinc-600 font-mono normal-case">
+                  Importa dados do arquivo .xlsx de auditoria para preencher automaticamente o status e anotações de cada subcláusula.
+                </p>
+                <div>
+                  <label className="block text-[10px] font-bold text-zinc-600 mb-2 tracking-widest">ARQUIVO SELECIONADO</label>
+                  <div className="bg-[#0a0a0a] border border-[#2a2a2a] p-3 font-mono text-xs normal-case text-zinc-500 break-all min-h-[2.5rem]">
+                    {importFilePath || '— nenhum arquivo selecionado —'}
+                  </div>
+                </div>
+                <button
+                  onClick={handleSelectImportFile}
+                  className="flex items-center gap-2 px-5 py-2.5 bg-[#1a1a1a] hover:bg-[#252525] text-zinc-300 transition-colors border border-[#333] font-bold text-[11px] tracking-widest"
+                >
+                  <FolderOpen className="w-3.5 h-3.5" />
+                  SELECIONAR PLANILHA (.XLSX)
+                </button>
+                <div className="pt-2 border-t border-[#1e1e1e]">
+                  <button
+                    onClick={handleImportExcel}
+                    disabled={!importFilePath || importStatus === 'loading'}
+                    className={`flex items-center gap-2 px-6 py-3 font-bold text-[11px] tracking-widest transition-all disabled:opacity-30 disabled:cursor-not-allowed ${
+                      importStatus === 'success' ? 'bg-[#e4f27f] text-black'
+                      : importStatus === 'error' ? 'bg-red-600 text-white'
+                      : 'bg-[#e4f27f] hover:bg-[#d4e26f] text-black'
+                    }`}
+                    style={{ boxShadow: importFilePath ? '0 0 12px rgba(228,242,127,0.2)' : 'none' }}
+                  >
+                    <Upload className={`w-3.5 h-3.5 ${importStatus === 'loading' ? 'animate-pulse' : ''}`} />
+                    {importStatus === 'loading' ? 'IMPORTANDO...'
+                      : importStatus === 'success' ? '✓ IMPORTADO'
+                      : importStatus === 'error' ? '✗ ERRO'
+                      : 'IMPORTAR DADOS'}
+                  </button>
+                </div>
+                {importMessage && (
+                  <div className={`p-3 border font-mono text-[10px] normal-case ${
+                    importStatus === 'error'
+                      ? 'border-red-500/30 bg-red-950/20 text-red-400'
+                      : 'border-[#e4f27f]/20 bg-[#141414] text-zinc-400'
+                  }`}>
+                    {importMessage}
+                  </div>
+                )}
               </div>
             </div>
 

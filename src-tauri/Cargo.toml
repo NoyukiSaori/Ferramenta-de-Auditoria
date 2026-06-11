@@ -28,3 +28,4 @@ tauri-plugin-dialog = "2"
 zip = { version = "8.6.0", features = ["deflate"] }
 quick-xml = "0.39"
 printpdf = "0.7"
+calamine = { version = "0.25", features = ["dates"] }
